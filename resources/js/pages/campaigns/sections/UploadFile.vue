@@ -2,7 +2,7 @@
 import { Dropzone } from '@/components/ui/file';
 import { useProcessData } from '@/composables/useProcessData';
 import { useFileUploadProgress } from '@/composables/useFileUploadProgress';
-import { ref, onMounted } from 'vue';
+import { computed, ref } from 'vue';
 import { ProgressBar } from '@/components/ui/progress';
 import { useEventStore } from '@/stores/useEventStore';
 import { createFormStore } from '@/stores/formStore';
@@ -17,58 +17,35 @@ const props = defineProps<{
     maxFileSize?: string;
 }>();
 
-const emit = defineEmits<{
-    fileProcessed: [uploadType?: string]
-}>();
-
-const { triggerFileUpload, uniqueKey } = useProcessData();
-const { progress, status, errorMessage, startPolling } = useFileUploadProgress();
+const { triggerFileUpload } = useProcessData();
+const { progress, status, errorMessage, startPolling, failUpload } = useFileUploadProgress();
 const showProgressBar = ref(false);
-const fileUploadMode = ref('upload');
+const uploading = computed(() => showProgressBar.value && ['pending', 'processing'].includes(status.value));
 
 const eventStore = useEventStore();
-const useCampaignStore = createFormStore('campaign');
-const campaignStore = useCampaignStore(); 
-
-const currentFileName = ref<string | null>(null);
-
-const getFileName = (state: any) =>
-    state.storedData[`original_${props.uploadType}_file_name`];
-
-const campaignId = ref<string | null>(null);
-
-campaignStore.$subscribe((_, state) => {
-    currentFileName.value = getFileName(state);
-    campaignId.value = state.storedData['id'];
-});
-
-onMounted(() => {
-    currentFileName.value = getFileName(campaignStore.$state);
-    campaignId.value = campaignStore.$state.storedData['id'];
-});
+const campaignStore = createFormStore('campaign')();
+const currentFileName = computed(() => campaignStore.storedData[`original_${props.uploadType}_file_name`]);
+const campaignId = computed(() => campaignStore.storedData.id);
 
 const handleFileUpload = async (files: FileList) => {
-    try {
-        eventStore.triggerEvent('lock-campaign-progress');
+    if (uploading.value) return;
 
-        // 1. Fire the file upload trigger
-        await triggerFileUpload(files, props.uploadType);
-        
-        // 2. Start polling for the file upload progress
-        showProgressBar.value = true;
-        fileUploadMode.value = 'uploaded';
-        emit('fileProcessed', props.uploadType);
-        
-        startPolling(uniqueKey);
-    } catch (error) {
-        console.error('File upload failed:', error);
+    const trackerKey = crypto.randomUUID().replace(/-/g, '');
+    eventStore.triggerEvent('lock-campaign-progress', undefined);
+    showProgressBar.value = true;
+    startPolling(trackerKey);
+
+    try {
+        await triggerFileUpload(files, props.uploadType, trackerKey);
+    } catch {
+        failUpload(trackerKey, 'File upload failed. Please try again.');
     }
 };
 </script>
 
 <template>
     <Dropzone
-        :mode="fileUploadMode"
+        :mode="uploading ? 'uploaded' : 'upload'"
         :upload-type="props.uploadType"
         :title="props.title"
         :allowed-extensions="props.allowedExtensions"
@@ -90,9 +67,10 @@ const handleFileUpload = async (files: FileList) => {
         </div>
     </div>
     <ProgressBar
-        v-if="showProgressBar"
+        v-if="showProgressBar && status !== 'failed'"
         class="mx-auto mt-4 w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
         :progress="progress"
         :status="status"
     />
+    <p v-if="errorMessage" role="alert" class="mt-4 text-sm text-red-700">{{ errorMessage }}</p>
 </template>

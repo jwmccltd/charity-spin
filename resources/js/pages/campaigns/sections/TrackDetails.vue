@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { Trash2 } from '@lucide/vue';
+import { computed, reactive, shallowReactive, watch, onMounted } from 'vue';
 import { usePlatformIcon, type IconResult, type PlatformName } from '@/composables/platformIcons';
+import { createFormStore } from '@/stores/formStore';
+
+const useCampaignStore = createFormStore('campaign');
+const campaignStore = useCampaignStore();
 
 type LinkField = {
     field: { id: number; url: string };
@@ -8,30 +13,47 @@ type LinkField = {
     onImageError: ReturnType<typeof usePlatformIcon>['onImageError'];
 };
 
-const emit = defineEmits<{
-    stepCompleted: [step: string]
-}>();
+const releaseDetails = computed({
+    get: () => campaignStore.storedData.release_details ?? '',
+    set: (value: string) => campaignStore.storeFormDataItem('release_details', value),
+});
 
-const links = ref<LinkField[]>([]);
+onMounted(() => {
+    const trackLinks = campaignStore.$state.storedData['track_links'] && JSON.parse(campaignStore.$state.storedData['track_links']) || [];
+    trackLinks.forEach((url: string) => {
+        const field = reactive({ id: nextId++, url });
+        const { icon, onImageError } = usePlatformIcon(() => field.url);
+        links.push({ field, icon, onImageError });
+    });
+
+    if (links.length === 0) {
+        addLink();
+    }
+});
+
+const links = shallowReactive<LinkField[]>([]);
 let nextId = 1;
 
 const addLink = () => {
-    if (links.value.length >= 10) return;
+    if (links.length >= 10) return;
 
     const field = reactive({ id: nextId++, url: '' });
     const { icon, onImageError } = usePlatformIcon(() => field.url);
 
-    links.value.push({ field, icon, onImageError });
+    links.push({ field, icon, onImageError });
 };
 
-addLink();
+const removeLink = (index: number) => {
+    links.splice(index, 1);
 
-const hasLink = computed(() => links.value.some(({ field }) => field.url.trim().length > 0));
-const populatedLinkCount = computed(() => links.value.filter(({ field }) => field.url.trim()).length);
+    if (links.length === 0) addLink();
+};
 
-watch(hasLink, (hasValue) => {
-    if (hasValue) emit('stepCompleted', 'details');
-});
+const populatedLinkCount = computed(() => links.filter(({ field }) => field.url.trim()).length);
+
+watch(() => links.map(({ field }) => field.url), (urls) => {
+    campaignStore.storeFormDataItem('track_links', JSON.stringify(urls));
+}, { deep: true });
 
 const platformLabels: Record<PlatformName, string> = {
     twitter: 'X / Twitter',
@@ -43,7 +65,7 @@ const platformLabels: Record<PlatformName, string> = {
     globe: 'Website',
 };
 
-const iconLabel = (icon: IconResult) => icon.type === 'svg'
+const iconLabel = (icon: IconResult) => typeof icon === 'object' && icon.type === 'svg'
     ? platformLabels[icon.name]
     : 'Website';
 
@@ -64,6 +86,18 @@ const iconColor: Record<PlatformName, string> = {
     </div>
 
     <section class="mx-auto w-full max-w-3xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
+        <div class="mb-5">
+            <label for="release-details" class="mb-1.5 block text-sm font-medium text-slate-700">
+                About the release (optional)
+            </label>
+            <textarea
+                id="release-details"
+                v-model="releaseDetails"
+                rows="4"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+            />
+        </div>
+
         <div class="mb-5 flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
             <span class="text-sm font-medium text-slate-700">Links added</span>
             <span class="rounded-full bg-white px-3 py-1 text-sm font-semibold text-slate-900 ring-1 ring-slate-200">
@@ -86,16 +120,16 @@ const iconColor: Record<PlatformName, string> = {
                         placeholder="https://example.com/your-profile"
                         class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                     >
-
                     <div
-                        v-if="link.field.url.trim()"
+                        v-if="link.field.url.trim() && link.icon.value"
                         class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50"
                         :title="iconLabel(link.icon.value)"
                         role="img"
                         :aria-label="iconLabel(link.icon.value)"
                     >
                         <img
-                            v-if="link.icon.value.type === 'image'"
+                            v-if="
+                            link.icon.value.type === 'image'"
                             :src="link.icon.value.src"
                             :alt="`${iconLabel(link.icon.value)} icon`"
                             class="h-6 w-6 rounded-sm"
@@ -118,6 +152,16 @@ const iconColor: Record<PlatformName, string> = {
                             <path v-else-if="link.icon.value.name === 'globe'" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.9 9h-3.1a15.7 15.7 0 0 0-1.2-5.4 8 8 0 0 1 4.3 5.4ZM12 4c.9 1.2 1.6 3.8 1.8 7h-3.6c.2-3.2.9-5.8 1.8-7Zm-2.6 1.6A15.7 15.7 0 0 0 8.2 11H5.1a8 8 0 0 1 4.3-5.4ZM5.1 13h3.1a15.7 15.7 0 0 0 1.2 5.4A8 8 0 0 1 5.1 13Zm6.9 7c-.9-1.2-1.6-3.8-1.8-7h3.6c-.2 3.2-.9 5.8-1.8 7Zm2.6-1.6a15.7 15.7 0 0 0 1.2-5.4h3.1a8 8 0 0 1-4.3 5.4Z" clip-rule="evenodd" />
                         </svg>
                     </div>
+                    <button
+                        v-if="links.length > 1 || link.field.url.trim()"
+                        type="button"
+                        :aria-label="`Remove link ${index + 1}`"
+                        title="Remove link"
+                        class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                        @click="removeLink(index)"
+                    >
+                        <Trash2 class="h-5 w-5" aria-hidden="true" />
+                    </button>
                 </div>
             </div>
         </div>

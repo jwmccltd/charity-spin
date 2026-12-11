@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, onMounted } from 'vue';
+import { createFormStore } from '@/stores/formStore';
+
+const useCampaignStore = createFormStore('campaign');
+const campaignStore = useCampaignStore();
+
+const selectedGenres = ref<number[]>([]);
+const expandedCategories = ref<number[]>([]);
+
+onMounted(() => {
+    selectedGenres.value = campaignStore.$state.storedData['selected_genres'] && JSON.parse(campaignStore.$state.storedData['selected_genres']) || [];
+});
 
 type MusicGenre = {
     id: number;
@@ -10,13 +21,6 @@ type MusicGenre = {
 const props = defineProps<{
     musicGenres: MusicGenre[];
 }>();
-
-const emit = defineEmits<{
-    stepCompleted: [step: string]
-}>();
-
-const selectedGenres = ref<number[]>([]);
-const expandedCategories = ref<number[]>([]);
 
 const categories = computed(() => {
     const roots = props.musicGenres.filter((genre) => genre.parent_id === null);
@@ -36,16 +40,11 @@ const selectedGenreNames = computed(() => selectedGenres.value
 const toggleGenre = (id: number) => {
     if (selectedGenres.value.includes(id)) {
         selectedGenres.value = selectedGenres.value.filter((selectedId) => selectedId !== id);
-        return;
+    } else if (selectedGenres.value.length < 2) {
+        selectedGenres.value = [...selectedGenres.value, id];
     }
 
-    if (selectedGenres.value.length === 2) return;
-
-    selectedGenres.value = [...selectedGenres.value, id];
-
-    if (selectedGenres.value.length === 2) {
-        emit('stepCompleted', 'details');
-    }
+    campaignStore.storeFormDataItem('selected_genres', JSON.stringify(selectedGenres.value));
 };
 
 const toggleCategory = (id: number) => {

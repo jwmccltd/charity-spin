@@ -1,31 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useEventStore } from '@/stores/useEventStore';
 
-const props = defineProps({
-    completedSteps: {
-        type: Array,
-        default: () => [],
-    }
-});
+const props = defineProps<{ completedSteps: string[] }>();
 
 const eventStore = useEventStore();
-
-watch (
-  () => eventStore.lastEvent,
-  (newEvent) => {
-    if (!newEvent) return;
-
-    // TypeScript automatically narrows down the payload type based on the name check
-    if (newEvent.name === 'lock-campaign-progress') {
-      isDisabled.value = true;
-    }
-
-    if (newEvent.name === 'release-campaign-progress') {
-      isDisabled.value = false;
-    }
-  }
-);
 
 const isStepCompleted = (section: string) => {
     return props.completedSteps.includes(section);
@@ -42,16 +21,22 @@ const steps = [
 
 const activeStep = ref('audio');
 
-const setActiveStep = (section: string) => {
-    activeStep.value = section;
-};
+const isDisabled = computed(() => eventStore.lastEvent?.name === 'lock-campaign-progress');
+const canLaunch = computed(() =>
+    steps.every(({ section }) => section === 'launch' || isStepCompleted(section)),
+);
 
-const isDisabled = ref(false);
+const isStepDisabled = (section: string) =>
+    isDisabled.value || (section === 'launch' && !canLaunch.value);
+
+const setActiveStep = (section: string) => {
+    if (!isStepDisabled(section)) activeStep.value = section;
+};
 
 </script>
 
 <template>
-    <div class="min-h-screen bg-[#008A25]">
+    <div class="min-h-screen bg-campaign-green">
         <!-- Main Panel -->
         <div
             class="fixed inset-4 z-50 mx-auto my-auto grid w-full max-w-[calc(100%-2rem)] gap-4 overflow-auto rounded-lg border bg-white p-4 shadow-lg md:w-2/3 sm:p-6"
@@ -67,23 +52,29 @@ const isDisabled = ref(false);
                         <li
                             v-for="step in steps"
                             :key="step.section"
-                            class="step"
-                            :class="{ 
-                                active: activeStep === step.section,
-                                'completed': isStepCompleted(step.section),
-                                'cursor-pointer' : !isDisabled,
-                                'cursor-not-allowed opacity-50' : isDisabled  
-                            }"
-                            @click="setActiveStep(step.section)"
                         >
-                            <span>{{ step.label }}</span>
+                            <button
+                                type="button"
+                                class="step"
+                                :class="{
+                                    active: activeStep === step.section,
+                                    completed: isStepCompleted(step.section),
+                                    'cursor-pointer': !isStepDisabled(step.section),
+                                    'cursor-not-allowed opacity-50': isStepDisabled(step.section),
+                                }"
+                                :aria-current="activeStep === step.section ? 'step' : undefined"
+                                :disabled="isStepDisabled(step.section)"
+                                @click="setActiveStep(step.section)"
+                            >
+                                <span>{{ step.label }}</span>
+                            </button>
                         </li>
                     </ol>
                 </div>
 
                 <!-- Upload Section -->
                 <div class="w-full max-w-3xl">
-                    <slot :name="activeStep"></slot>
+                    <slot v-if="activeStep !== 'launch' || canLaunch" :name="activeStep" />
                 </div>
 
                 <!-- Next Last Buttons -->
@@ -186,11 +177,14 @@ const isDisabled = ref(false);
         gap: 0;
     }
 
+    .arrow-steps li {
+        flex: 1;
+    }
+
     .arrow-steps .step {
         position: relative;
 
-        flex: 1;
-        width: auto;
+        width: 100%;
 
         height: 48px;
         min-height: 48px;
@@ -214,7 +208,7 @@ const isDisabled = ref(false);
 
     /* First step */
 
-    .arrow-steps .step:first-child {
+    .arrow-steps li:first-child .step {
         padding-left: 15px;
 
         clip-path: polygon(
@@ -229,7 +223,7 @@ const isDisabled = ref(false);
 
     /* Last step */
 
-    .arrow-steps .step:last-child {
+    .arrow-steps li:last-child .step {
         clip-path: polygon(
             100% 0%,
             100% 50%,

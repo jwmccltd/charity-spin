@@ -9,7 +9,16 @@ use Storage;
 
 class CampaignController extends Controller
 {
-    //
+    public function index(Request $request)
+    {
+        return inertia('campaigns/Index', [
+            'campaigns' => Campaign::query()
+                ->where('user_id', $request->user()->id)
+                ->latest('id')
+                ->get(['id', 'original_audio_file_name']),
+        ]);
+    }
+
     public function create()
     {
         return inertia('campaigns/Create', [

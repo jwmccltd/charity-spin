@@ -1,97 +1,90 @@
-import { ref, onUnmounted } from 'vue';
 import axios from 'axios';
-import { useEventStore } from '@/stores/useEventStore';
+import { onUnmounted, ref } from 'vue';
 import { createFormStore } from '@/stores/formStore';
+import { useEventStore } from '@/stores/useEventStore';
 
-// Define the strict typing for the job status
 export type ProgressStatus = 'pending' | 'processing' | 'completed' | 'failed';
 
-// Define the structure of the response coming from Laravel
 interface ProgressResponse {
-  status: ProgressStatus;
-  progress: number;
-  error?: string;
+    status: ProgressStatus;
+    progress: number;
+    error?: string;
 }
 
 export function useFileUploadProgress() {
-  const progress = ref<number>(0);
-  const status = ref<ProgressStatus>('pending');
-  const errorMessage = ref<string>('');
-
-  // Use ReturnType to support both Browser and Node environments correctly
-  let pollInterval: ReturnType<typeof setInterval> | null = null;
-
-  // Stop polling manually
-  const stopPolling = (): void => {
-    if (pollInterval) {
-      clearInterval(pollInterval);
-      pollInterval = null;
-    }
-  };
-
-  // Kick off the polling loop
-  const startPolling = (trackerKey: string): void => {
+    const progress = ref(0);
+    const status = ref<ProgressStatus>('pending');
+    const errorMessage = ref('');
+    const campaignStore = createFormStore('campaign')();
     const eventStore = useEventStore();
 
-    // Reset states
-    progress.value = 0;
-    status.value = 'processing';
-    errorMessage.value = '';
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let activeTracker: string | undefined;
 
-    stopPolling();
+    const finishPolling = () => {
+        clearTimeout(timeout);
+        activeTracker = undefined;
+        eventStore.triggerEvent('release-campaign-progress', undefined);
+    };
 
-    pollInterval = setInterval(async () => {
-      try {
-        const response = await axios.get<ProgressResponse>(`/api/file-progress/${trackerKey}`);
+    const failUpload = (trackerKey: string, message: string) => {
+        if (activeTracker !== trackerKey) return;
 
-        status.value = response.data.status;
-        progress.value = response.data.progress;
-
-        if (response.data.status === 'completed' || response.data.status === 'failed') {
-          stopPolling();
-          eventStore.triggerEvent('release-campaign-progress');
-
-          const useCampaignStore = createFormStore('campaign');
-          const campaignStore = useCampaignStore(); 
-
-          const campaignDataId = campaignStore.getFormDataItem('id');
-
-          let campaignUrl = `/api/campaign/tracker/${trackerKey}`;  
-
-          if (typeof campaignDataId !== 'undefined') {
-            campaignUrl = '/api/campaign/id/' + campaignDataId;
-          }  
-
-          const campaign = await axios.get(campaignUrl);
-        
-          for (const [key, value] of Object.entries(campaign.data)) {
-            campaignStore.storeFormDataItem(key, value);
-          }
-
-          if (response.data.status === 'failed') {
-            errorMessage.value = response.data.error || 'An unexpected error occurred.';
-          }
-        }
-      } catch (error: any) {
-        console.log(error);
-
-        stopPolling();
         status.value = 'failed';
-        errorMessage.value = error.response?.data?.message || 'Failed to fetch progress updates.';
-      }
-    }, 1500);
-  };
+        errorMessage.value = message;
+        finishPolling();
+    };
 
-  // Automatically clear the interval if the user leaves the page/component
-  onUnmounted(() => {
-    stopPolling();
-  });
+    const startPolling = (trackerKey: string) => {
+        activeTracker = trackerKey;
+        progress.value = 0;
+        status.value = 'processing';
+        errorMessage.value = '';
 
-  return {
-    progress,
-    status,
-    errorMessage,
-    startPolling,
-    stopPolling
-  };
+        const poll = async () => {
+            try {
+                const { data } = await axios.get<ProgressResponse>(`/api/file-progress/${trackerKey}`);
+                if (activeTracker !== trackerKey) return;
+
+                progress.value = data.progress;
+
+                if (data.status === 'failed') {
+                    failUpload(trackerKey, data.error || 'File processing failed.');
+                    return;
+                }
+
+                if (data.status === 'completed') {
+                    const { data: campaign } = await axios.get(`/api/campaign/tracker/${trackerKey}`);
+                    if (activeTracker !== trackerKey) return;
+
+                    campaignStore.storeFormDataItem('id', String(campaign.id));
+                    for (const key of [
+                        'audio_file_path',
+                        'original_audio_file_name',
+                        'artwork_file_path',
+                        'original_artwork_file_name',
+                    ]) {
+                        campaignStore.storeFormDataItem(key, campaign[key] ?? '');
+                    }
+
+                    status.value = 'completed';
+                    finishPolling();
+                    return;
+                }
+
+                status.value = data.status;
+                timeout = setTimeout(poll, 1500);
+            } catch {
+                failUpload(trackerKey, 'Failed to fetch progress updates.');
+            }
+        };
+
+        timeout = setTimeout(poll, 1500);
+    };
+
+    onUnmounted(() => {
+        if (activeTracker) finishPolling();
+    });
+
+    return { progress, status, errorMessage, startPolling, failUpload };
 }

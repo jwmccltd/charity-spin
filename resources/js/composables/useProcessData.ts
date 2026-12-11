@@ -1,37 +1,23 @@
-import { useForm, usePage } from '@inertiajs/vue3';
+import axios from 'axios';
+import { upload } from '@/routes/files';
 import { createFormStore } from '@/stores/formStore';
 
 export function useProcessData() {
+    const campaignStore = createFormStore('campaign')();
 
-    const form = useForm({
-        files: [] as File[],
-        upload_type: null as string | null,
-        unique_key: null as string | null,
-        id: null as string | null,
-    });
+    const triggerFileUpload = (files: FileList, uploadType: string, trackerKey: string) => {
+        const data = new FormData();
 
-    const uniqueKey = crypto.randomUUID().replace(/-/g, '');
+        for (const file of files) data.append('files[]', file);
 
-    const triggerFileUpload = (fileList: FileList, uploadType?: string) => {
-        const useCampaignStore = createFormStore('campaign');
-        const campaignStore = useCampaignStore(); 
-        const campaignDataId = campaignStore.getFormDataItem('id');
+        data.append('upload_type', uploadType);
+        data.append('unique_key', trackerKey);
 
-        const page = usePage();
-        form.files = Array.from(fileList);
-        form.upload_type = uploadType ?? 'audio';
-        form.unique_key = uniqueKey;
-        form.id = campaignDataId;
+        const campaignId = campaignStore.getFormDataItem('id');
+        if (campaignId) data.append('id', campaignId);
 
-        form.post(route('files.upload'), {
-            forceFormData: true,
-            onSuccess: () => {},
-        });
+        return axios.post(upload.url(), data);
     };
 
-    return {
-        form,
-        triggerFileUpload,
-        uniqueKey,
-    };
+    return { triggerFileUpload };
 }
