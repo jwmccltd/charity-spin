@@ -2,7 +2,7 @@
 
 Charity Spin helps independent and emerging artists promote their music releases while raising money for charity. Artists upload a track and artwork, add release information, and select a charity to support.
 
-The planned listener experience is a radio-style web player. As a track plays, part of the artist's pledged donation is allocated incrementally to their chosen charity. Listeners can contribute to keep a track in rotation longer, with a portion of those contributions potentially going to the artist. The way plays are counted, the donation rate, and the share that goes to the artist are still to be defined.
+The planned listener experience is a radio-style web player. As a track plays, part of the artist's pledged donation is allocated incrementally to their chosen charity. Listeners can contribute to keep a track in rotation longer, with a portion of those contributions potentially going to the artist depending on the artists preference for a compaign. The way plays are counted, the donation rate, and the share that goes to the artist are still to be defined.
 
 ## Current features
 
